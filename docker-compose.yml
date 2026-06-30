@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:16-alpine
+    # Values come from .env (compose interpolates ${...}); defaults are dev-only.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_vendor}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    # Create tables + seed the default rubric, then serve the API.
+    command: >
+      sh -c "python -m scripts.bootstrap_dev &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    # All config (secrets included) is loaded from .env; nothing sensitive is hardcoded here.
+    env_file:
+      - .env
+    environment:
+      # Override only the DB host so the app reaches the "db" service, not localhost.
+      # Credentials are interpolated from .env, not stored in this file.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-ai_vendor}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
